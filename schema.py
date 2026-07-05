@@ -58,4 +58,7 @@ class Paper(DataPoint):
     method: Optional[Method] = None
     dataset: Optional[DatasetNode] = None
     result: Optional[Result] = None
-    metadata: dict = {"index_fields": ["title", "abstract"]}
+    # Use title only for identity. The same source paper is extracted across
+    # multiple chunks, and chunk-level abstracts can vary enough to otherwise
+    # create duplicate Paper nodes for one uploaded PDF.
+    metadata: dict = {"index_fields": ["title"]}

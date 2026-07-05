@@ -49,13 +49,73 @@ are only built during cognify().
 
 import asyncio
 import os
+import re
 from pathlib import Path
 
 import cognee
+from cognee.tasks.ingestion.data_item import DataItem
 from schema import Paper
 from pdf_preprocess import pdf_to_rich_text
 
 DEFAULT_PAPERS_DIR = "data/papers"
+DEFAULT_RESEARCH_CHUNK_SIZE = int(os.environ.get("RESEARCH_CHUNK_SIZE", "60000"))
+
+PAPER_EXTRACTION_PROMPT = """
+Extract a research knowledge graph for the uploaded source document.
+
+Critical rules for Paper nodes:
+- Create exactly one Paper node for each uploaded source document.
+- The Paper.title must be the uploaded source document title provided in
+  SOURCE_DOCUMENT_TITLE. Do not create Paper nodes for cited work,
+  bibliography entries, figure captions, related work, or examples.
+- Use the source document's own abstract/year when available.
+- Extract Method, DatasetNode, Task, and Result nodes only when they describe
+  the source document's own contribution, experiments, datasets, or findings.
+- Do not treat references, author lists, OCR artifacts, or generic figure
+  descriptions as new papers.
+""".strip()
+
+REFERENCE_SECTION_RE = re.compile(
+    r"(?im)^\s*(?:#*\s*)?(?:references|bibliography)\s*$"
+)
+
+
+def _source_title_from_path(path: str) -> str:
+    """Human-readable source document title used to anchor one Paper node."""
+    stem = Path(path).stem
+    cleaned = re.sub(r"[_-]+", " ", stem)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or Path(path).name
+
+
+def _strip_references(markdown: str) -> str:
+    """Drop bibliography tail so cited papers do not become Paper nodes."""
+    match = REFERENCE_SECTION_RE.search(markdown)
+    if not match:
+        return markdown
+    return markdown[: match.start()].rstrip()
+
+
+def _wrap_source_document(text: str, source_title: str, source_path: str) -> DataItem:
+    """Give Cognee explicit source-document identity before chunk extraction."""
+    body = _strip_references(text)
+    wrapped = (
+        f"SOURCE_DOCUMENT_TITLE: {source_title}\n"
+        f"SOURCE_FILE_NAME: {Path(source_path).name}\n\n"
+        "The text below belongs to this single uploaded source document. "
+        "When extracting the Paper node, use SOURCE_DOCUMENT_TITLE as the "
+        "Paper.title and do not create Paper nodes for cited or referenced work.\n\n"
+        f"{body}"
+    )
+    return DataItem(
+        data=wrapped,
+        label=source_title,
+        external_metadata={
+            "source_title": source_title,
+            "source_file_name": Path(source_path).name,
+            "source_path": str(Path(source_path).resolve()),
+        },
+    )
 
 
 def _resolve_item_for_add(item: str) -> list:
@@ -76,7 +136,8 @@ def _resolve_item_for_add(item: str) -> list:
         return resolved
 
     if os.path.isfile(item) and item.lower().endswith(".pdf"):
-        return [pdf_to_rich_text(item)]
+        source_title = _source_title_from_path(item)
+        return [_wrap_source_document(pdf_to_rich_text(item), source_title, item)]
 
     return [item]
 
@@ -105,6 +166,8 @@ async def ingest(data, dataset_name: str = "research", reset: bool = False):
     await cognee.cognify(
         datasets=[dataset_name],
         graph_model=Paper,
+        chunk_size=DEFAULT_RESEARCH_CHUNK_SIZE,
+        custom_prompt=PAPER_EXTRACTION_PROMPT,
     )
 
 
