@@ -58,11 +58,16 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .block-container {max-width: 1180px; padding-top: 2.2rem; padding-bottom: 4rem;}
+      .block-container {max-width: 1180px; padding-top: 3rem; padding-bottom: 4rem;}
       [data-testid="stMetric"] {background: rgba(120,120,120,.06); border: 1px solid rgba(120,120,120,.18); padding: 1rem; border-radius: .8rem;}
-      .eyebrow {font-size:.78rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; opacity:.62;}
+      .page-heading {padding-top:.35rem; margin-bottom:.35rem;}
+      .eyebrow {display:block; font-size:.78rem; font-weight:700; line-height:1.45; letter-spacing:.12em; text-transform:uppercase; opacity:.62; margin:0 0 .35rem;}
       .hero {font-size:2.45rem; font-weight:750; line-height:1.1; margin:.25rem 0 .5rem;}
       .subtle {opacity:.7; font-size:1.02rem; margin-bottom:1.4rem;}
+      .library-list {display:flex; flex-direction:column; gap:.7rem; margin-top:.7rem; max-width:880px;}
+      .library-item {display:grid; grid-template-columns:1.45rem minmax(0,1fr); column-gap:.55rem; align-items:start; font-size:1.02rem; line-height:1.45;}
+      .library-dot {font-size:1.1rem; line-height:1.45; opacity:.9;}
+      .library-title {overflow-wrap:normal; word-break:normal; hyphens:none;}
     </style>
     """,
     unsafe_allow_html=True,
@@ -107,6 +112,26 @@ def graph_entities() -> dict[str, list[str]]:
 
 def paper_titles() -> list[str]:
     return graph_entities().get("Paper", [])
+
+
+def clean_title(title: str) -> str:
+    text = " ".join(str(title).replace("_", " ").split())
+    text = re.sub(r"(?<=[a-z])(?=for\b)", " ", text)
+    return text
+
+
+def render_library_list(titles: list[str], limit: int = 8) -> None:
+    rows = []
+    for title in titles[:limit]:
+        rows.append(
+            '<div class="library-item">'
+            '<span class="library-dot">•</span>'
+            f'<span class="library-title">{html.escape(clean_title(title))}</span>'
+            '</div>'
+        )
+    st.markdown(f'<div class="library-list">{"".join(rows)}</div>', unsafe_allow_html=True)
+    if len(titles) > limit:
+        st.caption(f"And {len(titles) - limit} more.")
 
 
 def _node_display_name(node: dict, name_col: str) -> str:
@@ -377,8 +402,32 @@ Allowed edges:
 
 def render_mermaid(code: str) -> None:
     safe_code = html.escape(code)
-    st.components.v1.html(
-        f"""
+    diagram_path = APP_DIR / "mermaid_diagram.html"
+    diagram_path.write_text(
+        f"""<!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            body {{
+              margin: 0;
+              background: transparent;
+              color: inherit;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            }}
+            .mermaid-wrap {{
+              width: 100%;
+              min-height: 420px;
+              overflow: auto;
+              border: 1px solid rgba(120,120,120,.22);
+              border-radius: 8px;
+              padding: 18px;
+              box-sizing: border-box;
+              background: rgba(255,255,255,.02);
+            }}
+          </style>
+        </head>
+        <body>
         <div class="mermaid-wrap">
           <pre class="mermaid">{safe_code}</pre>
         </div>
@@ -386,27 +435,20 @@ def render_mermaid(code: str) -> None:
           import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
           mermaid.initialize({{ startOnLoad: true, theme: "neutral", securityLevel: "loose" }});
         </script>
-        <style>
-          .mermaid-wrap {{
-            width: 100%;
-            min-height: 420px;
-            overflow: auto;
-            border: 1px solid rgba(120,120,120,.22);
-            border-radius: 8px;
-            padding: 18px;
-            background: rgba(255,255,255,.02);
-          }}
-        </style>
+        </body>
+        </html>
         """,
-        height=520,
-        scrolling=True,
+        encoding="utf-8",
     )
+    st.iframe(diagram_path, height=520)
 
 
 def initialise_state() -> None:
     st.session_state.setdefault("messages", [])
     st.session_state.setdefault("chat_history", [])
     st.session_state.setdefault("last_candidates", [])
+    st.session_state.setdefault("discovery_ran", False)
+    st.session_state.setdefault("discovery_error", "")
     st.session_state.setdefault("last_chat_question", "")
     st.session_state.setdefault("last_chat_answer", "")
     st.session_state.setdefault("chat_mermaid", "")
@@ -444,7 +486,10 @@ def render_sidebar() -> str:
             os.environ["OPENAI_API_KEY"] = api_key
             os.environ["LLM_API_KEY"] = api_key
         configured = bool(os.getenv("OPENAI_API_KEY") or os.getenv("LLM_API_KEY"))
-        st.success("API key configured") if configured else st.warning("API key required")
+        if configured:
+            st.success("API key configured")
+        else:
+            st.warning("API key required")
 
         nodes, edges = graph_snapshot()
         st.divider()
@@ -467,6 +512,8 @@ def render_sidebar() -> str:
                     st.session_state.messages = []
                     st.session_state.chat_history = []
                     st.session_state.last_candidates = []
+                    st.session_state.discovery_ran = False
+                    st.session_state.discovery_error = ""
                     st.session_state.last_chat_question = ""
                     st.session_state.last_chat_answer = ""
                     st.session_state.chat_mermaid = ""
@@ -478,9 +525,16 @@ def render_sidebar() -> str:
 
 
 def page_header(label: str, title: str, subtitle: str) -> None:
-    st.markdown(f'<div class="eyebrow">{label}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="hero">{title}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="subtle">{subtitle}</div>', unsafe_allow_html=True)
+    st.markdown(
+        f"""
+        <div class="page-heading">
+          <div class="eyebrow">{html.escape(label)}</div>
+          <div class="hero">{html.escape(title)}</div>
+          <div class="subtle">{html.escape(subtitle)}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_overview() -> None:
@@ -503,10 +557,7 @@ def render_overview() -> None:
 
     if papers:
         st.subheader("Current library")
-        for title in papers[:8]:
-            st.markdown(f"- {title}")
-        if len(papers) > 8:
-            st.caption(f"And {len(papers) - 8} more.")
+        render_library_list(papers)
     else:
         st.warning("Your workspace is empty. Open **Add papers** from the sidebar to begin.")
 
@@ -549,8 +600,7 @@ def render_upload() -> None:
     if titles:
         st.divider()
         st.subheader(f"Library · {len(titles)} papers")
-        for title in titles:
-            st.markdown(f"- {title}")
+        render_library_list(titles, limit=len(titles))
 
 
 def answer_question(question: str) -> str:
@@ -636,26 +686,55 @@ def render_chat() -> None:
 
 
 def render_discover() -> None:
-    page_header("Research discovery", "Find promising combinations", "Rank method–dataset pairs connected through shared tasks but not already linked by a paper.")
+    page_header("Research discovery", "Find promising combinations", "Surface method-dataset pairings that may be worth testing next.")
+    st.caption(
+        "Best case: candidates share an extracted task but were not tried together. "
+        "On smaller graphs, NovelGraph falls back to exploratory cross-paper matches "
+        "ranked by method/dataset description overlap."
+    )
     limit = st.slider("Candidates to show", 3, 20, 8)
     if st.button("Find research gaps", type="primary"):
+        st.session_state.discovery_ran = True
+        st.session_state.discovery_error = ""
         try:
             with st.spinner("Analysing graph structure…"):
-                st.session_state.last_candidates = run_async(find_novel_pairs())[:limit]
+                all_candidates = run_async(find_novel_pairs())
+                st.session_state.last_candidates = all_candidates[:limit]
+            if st.session_state.last_candidates:
+                st.success(f"Found {len(st.session_state.last_candidates)} candidate(s).")
+            else:
+                st.warning("Discovery ran, but no candidate pairs were found in the current graph.")
         except Exception as exc:
-            st.error(f"Discovery failed: {type(exc).__name__}: {exc}")
+            st.session_state.last_candidates = []
+            st.session_state.discovery_error = f"{type(exc).__name__}: {exc}"
+            st.error(f"Discovery failed: {st.session_state.discovery_error}")
 
     candidates = st.session_state.last_candidates
     if not candidates:
-        st.info("Run discovery after ingesting papers. A small corpus may not contain enough shared task connections yet.")
+        if st.session_state.discovery_error:
+            st.error(f"Last discovery error: {st.session_state.discovery_error}")
+        elif st.session_state.discovery_ran:
+            st.info(
+                "Discovery completed, but no candidates were available. The graph likely "
+                "does not yet contain enough Method and DatasetNode entities with usable "
+                "descriptions; try resetting and rebuilding with the latest ingestion pipeline."
+            )
+        else:
+            st.info("Click **Find research gaps** after ingesting papers to rank candidate method-dataset pairings.")
         return
     for rank, item in enumerate(candidates, 1):
         with st.container(border=True):
             st.markdown(f"**{rank}. {item['method']} × {item['dataset']}**")
-            c1, c2 = st.columns(2)
+            mode = item.get("mode", "shared_task")
+            if mode == "exploratory":
+                st.caption("Exploratory candidate: no shared Task edge found, ranked by description overlap.")
+            else:
+                st.caption(f"Shared via: {item.get('shared_via') or 'task connection'}")
+            c1, c2, c3 = st.columns(3)
             c1.metric("Shared tasks", item.get("shared_neighbors", 0))
             similarity = item.get("similarity")
             c2.metric("Lexical similarity", f"{similarity:.2f}" if isinstance(similarity, (int, float)) else "—")
+            c3.metric("Mode", "Exploratory" if mode == "exploratory" else "Strict")
 
 
 def render_graph() -> None:
@@ -665,9 +744,7 @@ def render_graph() -> None:
     graph_html_path = APP_DIR / "graph_debug.html"
     if graph_html_path.exists():
         with st.expander("Interactive visualization", expanded=True):
-            with open(graph_html_path, "r", encoding="utf-8") as f:
-                html_content = f.read()
-            st.components.v1.html(html_content, height=600, scrolling=True)
+            st.iframe(graph_html_path, height=600)
     elif graph_snapshot()[0]:
         st.info("Run the pipeline once with `python main.py` to generate the graph visualization.")
 

@@ -146,6 +146,19 @@ def _build_description_index(nodes, name_col) -> dict:
     return name_to_desc
 
 
+def _node_names_by_type(nodes, name_col, type_name: str) -> list:
+    names = []
+    seen = set()
+    for node in nodes:
+        if node.get("type") != type_name:
+            continue
+        name = resolve_node_name(node, name_col)
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    return names
+
+
 async def find_novel_pairs():
     nodes, edges = load_graph()
     if not nodes or not edges:
@@ -312,9 +325,38 @@ async def find_novel_pairs():
             "similarity": round(
                 lexical_similarity(name_to_desc.get(m, ""), name_to_desc.get(d, "")), 4
             ),
+            "mode": "shared_task",
         }
         for (m, d), info in novel_counter.items()
     ]
+
+    # Small corpora often have one Method/Dataset per paper and no explicit
+    # cross-paper shared Task edge after extraction. Rather than showing an
+    # empty Discover tab, surface exploratory cross-paper combinations ranked
+    # by Method/Dataset description overlap. These are weaker than strict
+    # shared-task candidates, so mark them clearly for the UI/report.
+    if not novel:
+        methods = _node_names_by_type(nodes, name_col, "Method")
+        datasets = _node_names_by_type(nodes, name_col, "DatasetNode")
+        for method in methods:
+            for dataset in datasets:
+                if (method, dataset) in already_tried:
+                    continue
+                similarity = lexical_similarity(
+                    name_to_desc.get(method, method),
+                    name_to_desc.get(dataset, dataset),
+                )
+                if similarity <= 0:
+                    continue
+                novel.append({
+                    "method": method,
+                    "dataset": dataset,
+                    "shared_via": "description overlap",
+                    "shared_neighbors": 0,
+                    "similarity": round(similarity, 4),
+                    "mode": "exploratory",
+                })
+
     # Primary: shared structural neighbors. Secondary (tiebreaker): lexical
     # similarity between Method/Dataset descriptions - a free proxy for the
     # embedding-similarity term in the original novelty-scoring plan.

@@ -28,12 +28,10 @@ NovelGraph transforms research papers into an explorable [Cognee](https://cognee
 
 ```bash
 # Clone and setup
-git clone https://github.com/user/novelgraph.git
+git clone https://github.com/hardikshreays/novelgraph.git
 cd novelgraph
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
 
-# Install dependencies (includes cognee)
+# Install dependencies
 pip install -r requirements.txt
 cp .env.example .env
 
@@ -52,21 +50,11 @@ python main.py
 SKIP_INGEST=true python main.py
 ```
 
-### Run a Smoke Test (Recommended First)
-
-Validate extraction quality on a small sample before ingesting your full corpus:
-
-```bash
-python smoke_test.py
-```
-
 ### Interactive UI
 
 ```bash
 streamlit run app.py
 ```
-
-Access the web interface at `http://localhost:8501`.
 
 ### Chat with Your Papers
 
