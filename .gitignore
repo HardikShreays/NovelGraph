@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+
+# Environment (keep .env.example)
+.env
+
+# Cognee (generated graph/database)
+.cognee_system/
+cognee.db
+
+# Cache and temp files
+.pdf_text_cache/
+*.log
+tmp/
+temp/
+.cache/
+
+# Generated outputs
+run_history.jsonl
+
+# Streamlit
+.streamlit/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Data (user uploads)
+data/papers/*
+!data/papers/.gitkeep
+
+# Uploaded papers (alternative location)
+uploaded_papers/
+
+# SQL databases
+*.sqlite
+*.db
+
+# Model caches (OpenAI, etc.)
+.cache/

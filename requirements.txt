@@ -1,0 +1,10 @@
+streamlit
+cognee
+cognee-integration-langgraph
+langgraph
+langchain-core
+langchain-openai
+python-dotenv
+pymupdf
+pymupdf4llm
+openai
